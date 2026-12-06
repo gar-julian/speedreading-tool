@@ -15,12 +15,25 @@
   },
   "content_scripts": [
     {
-      "js": ["content-script.js"],
-      "matches": ["http://*/*", "https://*/*"]
+      "js": [
+        "content-script.js"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
     }
   ],
-  "permissions": ["sidePanel", "contextMenus"],
+  "permissions": [
+    "sidePanel",
+    "contextMenus",
+    "scripting"
+  ],
   "icons": {
     "16": "hello_extensions.png"
-  }
+  },
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ]
 }

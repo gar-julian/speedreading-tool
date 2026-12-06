@@ -34,15 +34,18 @@ startBtn.addEventListener('click', async () => {
   msPerWord = 60000 / wpm;
 
   // Ask the page in the active tab for its chunks (see content-script.js).
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab || !/^https?:/.test(tab.url || '')) {
+    statusEl.textContent =
+      "Can't read this page. Extensions only work on regular web pages (not chrome:// pages or the Web Store).";
+    return;
+  }
   try {
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    const response = await chrome.tabs.sendMessage(tab.id, { type: 'get_chunks' });
-    chunks = response?.chunks ?? [];
+    chunks = await getPageChunks(tab.id);
     tabId = tab.id;
   } catch (error) {
-    statusEl.textContent =
-      "Can't read this page. Refresh the page and try again. (Extensions can't run on chrome:// pages.)";
-    console.error(error);
+    statusEl.textContent = "Can't read this page. Refresh the page and try again.";
+    console.warn('Could not read the page:', String(error));
     return;
   }
 
@@ -56,6 +59,26 @@ startBtn.addEventListener('click', async () => {
   playChunk(0);
 });
 
+// Runs fn inside the tab, in the same world as content-script.js, and returns
+// what it returns. Unlike chrome.tabs.sendMessage, this doesn't need a message
+// listener on the page, so it can't fail with "Receiving end does not exist".
+async function runInTab(id, fn, args = []) {
+  const [result] = await chrome.scripting.executeScript({ target: { tabId: id }, func: fn, args });
+  return result?.result;
+}
+
+// Tabs that were open before the extension was installed or reloaded don't
+// have content-script.js yet, so add it first when it's missing.
+async function getPageChunks(id) {
+  const read = () => (window.__speedread ? window.__speedread.getChunks() : null);
+  let chunks = await runInTab(id, read);
+  if (chunks === null) {
+    await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content-script.js'] });
+    chunks = await runInTab(id, read);
+  }
+  return chunks ?? [];
+}
+
 // ---------- Reading flow ----------
 // Words are drawn around a red "pivot" letter that always sits in the middle
 // of the stage, under the guide line. Messages are shown as plain text.
@@ -65,12 +88,25 @@ function show(text, isMessage = false) {
     stageEl.textContent = text;
     return;
   }
-  const p = Math.max(0, Math.ceil(text.length / 3) - 1);
+  const p = pickPivot(text);
   stageEl.innerHTML =
     `<div id="word"><span class="before">${escape(text.slice(0, p))}</span>` +
     `<span class="pivot">${escape(text[p] || '')}</span>` +
     `<span class="after">${escape(text.slice(p + 1))}</span></div>`;
   fitWord();
+}
+
+// Picks which letter is red (and sits on the guide line): a random letter,
+// skipping punctuation, and skipping the first and last letters when the word
+// is long enough that there are others to choose from.
+function pickPivot(word) {
+  let letters = [];
+  for (let i = 0; i < word.length; i++) {
+    if (/[\p{L}\p{N}]/u.test(word[i])) letters.push(i);
+  }
+  if (letters.length === 0) return 0; // e.g. "—" or "..."
+  if (letters.length >= 3) letters = letters.slice(1, -1);
+  return letters[Math.floor(Math.random() * letters.length)];
 }
 
 // The side panel is narrow, so shrink a long word until the letters on each
@@ -131,8 +167,8 @@ function nextWord() {
 // Marks chunk `index` on the page (see content-script.js). -1 clears it.
 function highlight(index) {
   if (tabId === null) return;
-  chrome.tabs.sendMessage(tabId, { type: 'highlight_chunk', index }).catch(() => {
-    // The tab was closed or reloaded; nothing to highlight.
+  runInTab(tabId, (i) => window.__speedread?.highlightChunk(i), [index]).catch(() => {
+    // The tab was closed or moved to a page we can't access; nothing to highlight.
   });
 }
 
