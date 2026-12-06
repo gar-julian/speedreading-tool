@@ -11,8 +11,12 @@ function isVisible(el) {
   return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
 }
 
+// The element each chunk came from, so the panel can highlight it.
+let chunkEls = [];
+
 function extractChunks(root) {
   const chunks = [];
+  const els = [];
   let pendingHeading = '';
 
   for (const el of root.querySelectorAll(BLOCKS)) {
@@ -31,8 +35,10 @@ function extractChunks(root) {
     if (text.split(' ').length < MIN_WORDS_PER_CHUNK) continue;
 
     chunks.push(pendingHeading ? `${pendingHeading} ${text}` : text);
+    els.push(el);
     pendingHeading = '';
   }
+  chunkEls = els;
   return chunks;
 }
 
@@ -51,9 +57,35 @@ function getChunks() {
   return [];
 }
 
+// Marks the chunk being read with a pastel red background. index -1 clears it.
+function highlightChunk(index) {
+  if (!document.getElementById('speedread-highlight-style')) {
+    const style = document.createElement('style');
+    style.id = 'speedread-highlight-style';
+    // box-shadow pads the highlight without shifting the page layout.
+    style.textContent =
+      '.speedread-current { background-color: #ffd6d6 !important;' +
+      ' color: #1f2933 !important; border-radius: 4px; box-shadow: 0 0 0 4px #ffd6d6; }';
+    (document.head || document.documentElement).append(style);
+  }
+
+  document
+    .querySelectorAll('.speedread-current')
+    .forEach((el) => el.classList.remove('speedread-current'));
+
+  const el = chunkEls[index];
+  if (el && el.isConnected) {
+    el.classList.add('speedread-current');
+    // Only scrolls if the paragraph is off screen.
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'get_chunks') {
     sendResponse({ chunks: getChunks() });
+  } else if (message.type === 'highlight_chunk') {
+    highlightChunk(message.index);
   }
   // No async work, so nothing else to return.
 });

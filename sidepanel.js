@@ -14,6 +14,7 @@ const nextBtn = document.getElementById('next');
 const stopBtn = document.getElementById('stop');
 
 let chunks = [];
+let tabId = null; // the tab being read, for highlighting on the page
 let current = 0;
 let msPerWord = 1500;
 let timer = null;
@@ -37,6 +38,7 @@ startBtn.addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     const response = await chrome.tabs.sendMessage(tab.id, { type: 'get_chunks' });
     chunks = response?.chunks ?? [];
+    tabId = tab.id;
   } catch (error) {
     statusEl.textContent =
       "Can't read this page. Refresh the page and try again. (Extensions can't run on chrome:// pages.)";
@@ -111,6 +113,7 @@ function playChunk(index) {
   words = chunks[index].split(' ');
   wordPos = 0;
   progressEl.textContent = `Chunk ${index + 1} of ${chunks.length}`;
+  highlight(index);
   show('');
   setState('playing');
   timer = setTimeout(nextWord, 600); // short pause before the first word
@@ -123,6 +126,14 @@ function nextWord() {
   } else {
     askToRepeat();
   }
+}
+
+// Marks chunk `index` on the page (see content-script.js). -1 clears it.
+function highlight(index) {
+  if (tabId === null) return;
+  chrome.tabs.sendMessage(tabId, { type: 'highlight_chunk', index }).catch(() => {
+    // The tab was closed or reloaded; nothing to highlight.
+  });
 }
 
 function pause() {
@@ -154,6 +165,7 @@ function nextChunk() {
 
 function finish() {
   clearTimeout(timer);
+  highlight(-1);
   progressEl.textContent = '';
   show("That's the article!", true);
   setState('finished');
@@ -173,6 +185,7 @@ function setState(next) {
 
 function stop() {
   clearTimeout(timer);
+  highlight(-1);
   playerEl.hidden = true;
   settingsEl.hidden = false;
   show('');
