@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <style>
+      /* Themes. sidepanel.js sets data-theme on <html> to one of these
+         (the "System" choice resolves to light or dark). */
       :root {
         color-scheme: light;
         --bg: #fff;
@@ -13,28 +15,11 @@
         --accent: #d33;
         --button: #2f5d8a;
         --button-hover: #264b70;
+        --button-text: #fff;
         --secondary: #e4e9ee;
         --secondary-hover: #d3dae1;
         --focus: #9cc3e6;
         --error: #a33;
-      }
-      /* Dark: follow the system unless the user picked light explicitly. */
-      @media (prefers-color-scheme: dark) {
-        :root:not([data-theme='light']) {
-          color-scheme: dark;
-          --bg: #121212;
-          --text: #e6e6e6;
-          --muted: #9a9a9a;
-          --surface: #1e1e1e;
-          --border: #333;
-          --accent: #ff5c5c;
-          --button: #3d6f9e;
-          --button-hover: #4a80b3;
-          --secondary: #2a2f35;
-          --secondary-hover: #363c44;
-          --focus: #5d8fbf;
-          --error: #ff7b7b;
-        }
       }
       :root[data-theme='dark'] {
         color-scheme: dark;
@@ -46,10 +31,91 @@
         --accent: #ff5c5c;
         --button: #3d6f9e;
         --button-hover: #4a80b3;
+        --button-text: #fff;
         --secondary: #2a2f35;
         --secondary-hover: #363c44;
         --focus: #5d8fbf;
         --error: #ff7b7b;
+      }
+      :root[data-theme='sepia'] {
+        color-scheme: light;
+        --bg: #f4ecd8;
+        --text: #433422;
+        --muted: #7a6650;
+        --surface: #fbf5e6;
+        --border: #dccdaa;
+        --accent: #b3261e;
+        --button: #8a5a2b;
+        --button-hover: #734a22;
+        --button-text: #fff;
+        --secondary: #e8dcc0;
+        --secondary-hover: #ddd0b0;
+        --focus: #d4a86a;
+        --error: #a3261e;
+      }
+      :root[data-theme='ocean'] {
+        color-scheme: dark;
+        --bg: #0f1c2e;
+        --text: #dce7f3;
+        --muted: #8ca3bd;
+        --surface: #16273d;
+        --border: #24405f;
+        --accent: #ff7a6b;
+        --button: #2a7fb8;
+        --button-hover: #3591cf;
+        --button-text: #fff;
+        --secondary: #1d3350;
+        --secondary-hover: #264163;
+        --focus: #5fb0e6;
+        --error: #ff8f85;
+      }
+      :root[data-theme='forest'] {
+        color-scheme: light;
+        --bg: #eef3ea;
+        --text: #1f2e1f;
+        --muted: #556b55;
+        --surface: #f8fbf6;
+        --border: #c9d8c2;
+        --accent: #c2410c;
+        --button: #3f6e3f;
+        --button-hover: #335a33;
+        --button-text: #fff;
+        --secondary: #dce7d6;
+        --secondary-hover: #cddcc5;
+        --focus: #8fbf8f;
+        --error: #b3261e;
+      }
+      :root[data-theme='midnight'] {
+        color-scheme: dark;
+        --bg: #17141f;
+        --text: #e8e3f3;
+        --muted: #a39cb8;
+        --surface: #211d2c;
+        --border: #3a3350;
+        --accent: #ff6fa8;
+        --button: #6a4fc4;
+        --button-hover: #7b61d6;
+        --button-text: #fff;
+        --secondary: #2c2640;
+        --secondary-hover: #383150;
+        --focus: #a08ce8;
+        --error: #ff8fb8;
+      }
+      :root[data-theme='contrast'] {
+        color-scheme: dark;
+        --bg: #000;
+        --text: #fff;
+        --muted: #e0e0e0;
+        --surface: #000;
+        --border: #fff;
+        --accent: #ff4d4d;
+        --button: #ffd400;
+        --button-hover: #ffe24d;
+        --button-text: #000;
+        --secondary: #000;
+        --secondary-hover: #222;
+        --focus: #00e5ff;
+        --error: #ff6b6b;
       }
 
       [hidden] {
@@ -95,7 +161,7 @@
         border: 0;
         border-radius: 6px;
         background: var(--button);
-        color: #fff;
+        color: var(--button-text);
         cursor: pointer;
       }
       button:hover {
@@ -104,22 +170,26 @@
       button.secondary {
         background: var(--secondary);
         color: var(--text);
+        border: 1px solid var(--border);
       }
       button.secondary:hover {
         background: var(--secondary-hover);
       }
       button:focus-visible,
-      input:focus-visible {
+      input:focus-visible,
+      select:focus-visible {
         outline: 3px solid var(--focus);
         outline-offset: 2px;
       }
       #theme {
         flex: none;
-        padding: 3px 8px;
+        padding: 3px 4px;
         font-size: 12px;
         background: var(--surface);
         color: var(--text);
         border: 1px solid var(--border);
+        border-radius: 6px;
+        cursor: pointer;
       }
       #start {
         width: 100%;
@@ -252,7 +322,16 @@
   <body>
     <header>
       <h1>Read in a Flash</h1>
-      <button id="theme" type="button">Dark mode</button>
+      <select id="theme" aria-label="Theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+        <option value="sepia">Sepia</option>
+        <option value="ocean">Ocean</option>
+        <option value="forest">Forest</option>
+        <option value="midnight">Midnight</option>
+        <option value="contrast">High contrast</option>
+      </select>
     </header>
     <p>
       Speed read the page you're on, one word at a time. Pick a speed, then press Start.

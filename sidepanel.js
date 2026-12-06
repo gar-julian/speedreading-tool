@@ -283,6 +283,7 @@ stopBtn.addEventListener('click', stop);
 //   Esc             back to the start screen
 document.addEventListener('keydown', (event) => {
   if (playerEl.hidden) return;
+  if (event.target.tagName === 'SELECT') return; // arrow keys belong to the theme menu
 
   if (event.key === 'Escape') {
     stop();
@@ -305,37 +306,35 @@ document.addEventListener('keydown', (event) => {
 });
 
 // ---------- Theme ----------
-// Follows the system setting until the user clicks the toggle; the choice
-// is remembered in localStorage (synchronous, so no flash of the wrong theme).
-const themeBtn = document.getElementById('theme');
+// The theme dropdown in the header. "System" follows the computer's light/dark
+// setting; the choice is remembered in localStorage (synchronous, so the panel
+// never flashes the wrong theme). The colors live in sidepanel-global.html.
+const themeSelect = document.getElementById('theme');
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+const THEMES = [...themeSelect.options].map((o) => o.value);
 
 function savedTheme() {
   try {
-    return localStorage.getItem('theme');
+    const t = localStorage.getItem('theme');
+    return THEMES.includes(t) ? t : 'system';
   } catch {
-    return null;
+    return 'system';
   }
 }
 
-function isDark() {
-  const t = savedTheme();
-  return t ? t === 'dark' : systemDark.matches;
-}
-
 function applyTheme() {
-  const t = savedTheme();
-  if (t) document.documentElement.dataset.theme = t;
-  else delete document.documentElement.dataset.theme;
-  themeBtn.textContent = isDark() ? 'Light mode' : 'Dark mode';
+  const choice = savedTheme();
+  themeSelect.value = choice;
+  document.documentElement.dataset.theme =
+    choice === 'system' ? (systemDark.matches ? 'dark' : 'light') : choice;
 }
 
-themeBtn.addEventListener('click', () => {
+themeSelect.addEventListener('change', () => {
   try {
-    localStorage.setItem('theme', isDark() ? 'light' : 'dark');
+    localStorage.setItem('theme', themeSelect.value);
   } catch {}
   applyTheme();
-  themeBtn.blur(); // keep Space/Enter for the reader shortcuts
+  themeSelect.blur(); // keep Space/Enter/arrows for the reader shortcuts
 });
 
 systemDark.addEventListener('change', applyTheme);
