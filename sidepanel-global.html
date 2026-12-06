@@ -3,11 +3,72 @@
   <head>
     <meta charset="utf-8" />
     <style>
+      :root {
+        color-scheme: light;
+        --bg: #fff;
+        --text: #1f2933;
+        --muted: #52606d;
+        --surface: #fff;
+        --border: #ddd;
+        --accent: #d33;
+        --button: #2f5d8a;
+        --button-hover: #264b70;
+        --secondary: #e4e9ee;
+        --secondary-hover: #d3dae1;
+        --focus: #9cc3e6;
+        --error: #a33;
+      }
+      /* Dark: follow the system unless the user picked light explicitly. */
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          color-scheme: dark;
+          --bg: #121212;
+          --text: #e6e6e6;
+          --muted: #9a9a9a;
+          --surface: #1e1e1e;
+          --border: #333;
+          --accent: #ff5c5c;
+          --button: #3d6f9e;
+          --button-hover: #4a80b3;
+          --secondary: #2a2f35;
+          --secondary-hover: #363c44;
+          --focus: #5d8fbf;
+          --error: #ff7b7b;
+        }
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: #121212;
+        --text: #e6e6e6;
+        --muted: #9a9a9a;
+        --surface: #1e1e1e;
+        --border: #333;
+        --accent: #ff5c5c;
+        --button: #3d6f9e;
+        --button-hover: #4a80b3;
+        --secondary: #2a2f35;
+        --secondary-hover: #363c44;
+        --focus: #5d8fbf;
+        --error: #ff7b7b;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
       body {
         margin: 0;
         padding: 16px;
         font-family: system-ui, sans-serif;
-        color: #1f2933;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      header h1 {
+        flex: 1;
       }
       h1 {
         font-size: 20px;
@@ -16,7 +77,7 @@
       p {
         margin: 0 0 16px;
         font-size: 14px;
-        color: #52606d;
+        color: var(--muted);
       }
       label {
         display: block;
@@ -26,30 +87,39 @@
       input[type='range'] {
         width: 100%;
         margin: 0 0 14px;
+        accent-color: var(--accent);
       }
       button {
         padding: 10px 18px;
         font-size: 15px;
         border: 0;
         border-radius: 6px;
-        background: #2f5d8a;
+        background: var(--button);
         color: #fff;
         cursor: pointer;
       }
       button:hover {
-        background: #264b70;
+        background: var(--button-hover);
       }
       button.secondary {
-        background: #e4e9ee;
-        color: #1f2933;
+        background: var(--secondary);
+        color: var(--text);
       }
       button.secondary:hover {
-        background: #d3dae1;
+        background: var(--secondary-hover);
       }
       button:focus-visible,
       input:focus-visible {
-        outline: 3px solid #9cc3e6;
+        outline: 3px solid var(--focus);
         outline-offset: 2px;
+      }
+      #theme {
+        flex: none;
+        padding: 3px 8px;
+        font-size: 12px;
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
       }
       #start {
         width: 100%;
@@ -58,42 +128,111 @@
         min-height: 18px;
         margin: 10px 0 0;
         font-size: 13px;
-        color: #a33;
+        color: var(--error);
       }
       #progress {
         margin: 0 0 12px;
         font-size: 14px;
-        color: #52606d;
+        color: var(--muted);
       }
       #stage {
+        position: relative;
         display: flex;
         align-items: center;
         justify-content: center;
         min-height: 140px;
-        padding: 0 8px;
+        padding: 12px;
+        overflow: hidden;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
         text-align: center;
         font-family: Georgia, 'Times New Roman', serif;
-        font-size: 44px;
         line-height: 1.2;
-        overflow-wrap: anywhere;
+      }
+      /* Guide line above and below the pivot letter (which is always centered),
+         with a gap around the word. --word-size is set from sidepanel.js. */
+      #stage::before,
+      #stage::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        width: 3px;
+        transform: translateX(-50%);
+        background: var(--accent);
+        opacity: 0.45;
+        border-radius: 2px;
+        pointer-events: none;
+      }
+      #stage::before {
+        top: 0;
+        bottom: calc(50% + var(--word-size, 44px) * 0.7);
+      }
+      #stage::after {
+        bottom: 0;
+        top: calc(50% + var(--word-size, 44px) * 0.7);
+      }
+      /* Messages ("Repeat this chunk?") are plain centered text, no guide line. */
+      #stage.message::before,
+      #stage.message::after {
+        display: none;
       }
       #stage.message {
         font-size: 26px;
+        overflow-wrap: anywhere;
       }
-      #prompt {
+      /* Three columns: the pivot sits in the exact middle of the stage, and the
+         letters before/after it hang off either side, so the red letter never moves. */
+      #word {
         display: flex;
-        justify-content: center;
-        gap: 10px;
-        margin: 8px 0 16px;
+        width: 100%;
+        font-size: 44px;
+        white-space: pre;
+      }
+      #word .before,
+      #word .after {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+      }
+      #word .before {
+        text-align: right;
+      }
+      #word .after {
+        text-align: left;
+      }
+      .pivot {
+        color: var(--accent); /* the letter your eye locks onto */
+      }
+      #stage.paused {
+        opacity: 0.55;
+      }
+      #controls {
+        display: flex;
+        gap: 8px;
+        margin: 16px 0 10px;
+      }
+      #controls button {
+        flex: 1;
+        padding: 10px 8px;
+        white-space: nowrap;
       }
       #stop {
         display: block;
-        margin: 0 auto;
+        width: 100%;
+      }
+      #hint {
+        margin: 12px 0 0;
+        font-size: 12px;
+        text-align: center;
       }
     </style>
   </head>
   <body>
-    <h1>Global side panel</h1>
+    <header>
+      <h1>Global side panel</h1>
+      <button id="theme" type="button">Dark mode</button>
+    </header>
     <p>
       This is a global side panel, which means it remains open on every tab.
     </p>
@@ -112,11 +251,13 @@
     <section id="player" hidden>
       <div id="progress"></div>
       <div id="stage" aria-live="off"></div>
-      <div id="prompt" hidden>
-        <button id="repeat" type="button">Repeat (R)</button>
-        <button id="next" type="button">Next chunk (N)</button>
+      <div id="controls">
+        <button id="repeat" class="secondary" type="button" title="Repeat this chunk (R)">Repeat (R)</button>
+        <button id="pause" type="button" title="Pause or resume (Space)">Pause</button>
+        <button id="next" class="secondary" type="button" title="Next chunk (N)">Next (N)</button>
       </div>
       <button id="stop" class="secondary" type="button">Stop (Esc)</button>
+      <p id="hint">Space: pause/resume · R: repeat · N: next · Esc: stop</p>
     </section>
 
     <script src="sidepanel.js"></script>

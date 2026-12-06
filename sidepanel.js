@@ -8,7 +8,7 @@ const startBtn = document.getElementById('start');
 const statusEl = document.getElementById('status');
 const progressEl = document.getElementById('progress');
 const stageEl = document.getElementById('stage');
-const promptEl = document.getElementById('prompt');
+const pauseBtn = document.getElementById('pause');
 const repeatBtn = document.getElementById('repeat');
 const nextBtn = document.getElementById('next');
 const stopBtn = document.getElementById('stop');
@@ -17,7 +17,6 @@ let chunks = [];
 let current = 0;
 let msPerWord = 1500;
 let timer = null;
-let onNext = null; // what the "next" button does right now
 
 // ---------- Settings ----------
 slider.value = localStorage.getItem('wpm') || 40;
@@ -56,69 +55,144 @@ startBtn.addEventListener('click', async () => {
 });
 
 // ---------- Reading flow ----------
+// Words are drawn around a red "pivot" letter that always sits in the middle
+// of the stage, under the guide line. Messages are shown as plain text.
 function show(text, isMessage = false) {
-  stageEl.textContent = text;
   stageEl.classList.toggle('message', isMessage);
+  if (isMessage || !text) {
+    stageEl.textContent = text;
+    return;
+  }
+  const p = Math.max(0, Math.ceil(text.length / 3) - 1);
+  stageEl.innerHTML =
+    `<div id="word"><span class="before">${escape(text.slice(0, p))}</span>` +
+    `<span class="pivot">${escape(text[p] || '')}</span>` +
+    `<span class="after">${escape(text.slice(p + 1))}</span></div>`;
+  fitWord();
 }
 
+// The side panel is narrow, so shrink a long word until the letters on each
+// side of the (fixed, centered) pivot fit in their half of the stage.
+function fitWord() {
+  const wordEl = document.getElementById('word');
+  if (!wordEl || wordEl.clientWidth <= 0) return;
+  const before = wordEl.querySelector('.before');
+  const after = wordEl.querySelector('.after');
+  const overflows = () =>
+    before.scrollWidth > before.clientWidth || after.scrollWidth > after.clientWidth;
+  let size = 44;
+  wordEl.style.fontSize = size + 'px';
+  while (size > 14 && overflows()) {
+    size -= 1;
+    wordEl.style.fontSize = size + 'px';
+  }
+  // The guide line's gap around the word scales with the font size.
+  stageEl.style.setProperty('--word-size', size + 'px');
+}
+
+window.addEventListener('resize', fitWord);
+
+function escape(s) {
+  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+// The player is always in one of these states:
+//   'playing'  words are flashing
+//   'paused'   stopped mid-chunk; Resume continues from the same word
+//   'prompt'   the chunk finished; asks whether to repeat it
+//   'finished' the last chunk is done
+let state = 'playing';
+let words = [];
+let wordPos = 0;
+
 function playChunk(index) {
+  clearTimeout(timer);
   current = index;
-  promptEl.hidden = true;
+  words = chunks[index].split(' ');
+  wordPos = 0;
   progressEl.textContent = `Chunk ${index + 1} of ${chunks.length}`;
   show('');
-
-  const words = chunks[index].split(' ');
-  let i = 0;
-
-  const nextWord = () => {
-    if (i < words.length) {
-      show(words[i++]);
-      timer = setTimeout(nextWord, msPerWord);
-    } else {
-      askToRepeat();
-    }
-  };
+  setState('playing');
   timer = setTimeout(nextWord, 600); // short pause before the first word
 }
 
+function nextWord() {
+  if (wordPos < words.length) {
+    show(words[wordPos++]);
+    timer = setTimeout(nextWord, msPerWord);
+  } else {
+    askToRepeat();
+  }
+}
+
+function pause() {
+  if (state !== 'playing') return;
+  clearTimeout(timer);
+  setState('paused');
+}
+
+function resume() {
+  if (state !== 'paused') return;
+  setState('playing');
+  nextWord();
+}
+
+function togglePause() {
+  if (state === 'playing') pause();
+  else if (state === 'paused') resume();
+}
+
 function askToRepeat() {
-  const isLast = current === chunks.length - 1;
   show('Repeat this chunk?', true);
-  repeatBtn.hidden = false;
-  nextBtn.textContent = isLast ? 'Finish (N)' : 'Next chunk (N)';
-  onNext = isLast ? finish : () => playChunk(current + 1);
-  promptEl.hidden = false;
+  setState('prompt');
+}
+
+function nextChunk() {
+  if (current >= chunks.length - 1) finish();
+  else playChunk(current + 1);
 }
 
 function finish() {
+  clearTimeout(timer);
   progressEl.textContent = '';
   show("That's the article!", true);
-  repeatBtn.hidden = true;
-  nextBtn.textContent = 'Done';
-  onNext = stop;
-  promptEl.hidden = false;
+  setState('finished');
+}
+
+// Shows the right buttons and labels for the new state.
+function setState(next) {
+  state = next;
+  const isLast = current === chunks.length - 1;
+  pauseBtn.hidden = state === 'prompt' || state === 'finished';
+  pauseBtn.textContent = state === 'paused' ? 'Resume' : 'Pause';
+  repeatBtn.hidden = state === 'finished';
+  if (state === 'finished') nextBtn.textContent = 'Done';
+  else nextBtn.textContent = isLast ? 'Finish (N)' : 'Next (N)';
+  stageEl.classList.toggle('paused', state === 'paused');
 }
 
 function stop() {
   clearTimeout(timer);
-  promptEl.hidden = true;
   playerEl.hidden = true;
   settingsEl.hidden = false;
   show('');
 }
 
-// Hide the prompt first so a key press and a click can't both fire.
-function act(fn) {
-  if (promptEl.hidden) return;
-  promptEl.hidden = true;
-  fn();
+function onNextClick() {
+  if (state === 'finished') stop();
+  else nextChunk();
 }
 
-repeatBtn.addEventListener('click', () => act(() => playChunk(current)));
-nextBtn.addEventListener('click', () => act(() => onNext()));
+repeatBtn.addEventListener('click', () => playChunk(current));
+pauseBtn.addEventListener('click', togglePause);
+nextBtn.addEventListener('click', onNextClick);
 stopBtn.addEventListener('click', stop);
 
 // ---------- Keyboard shortcuts (work while the side panel has focus) ----------
+//   Space / Enter   pause or resume; at the end of a chunk, go to the next one
+//   R / Left        repeat this chunk
+//   N / Right       next chunk
+//   Esc             back to the start screen
 document.addEventListener('keydown', (event) => {
   if (playerEl.hidden) return;
 
@@ -131,12 +205,50 @@ document.addEventListener('keydown', (event) => {
   const onButton = event.target.tagName === 'BUTTON';
 
   if (key === 'r' || key === 'arrowleft') {
-    if (!repeatBtn.hidden) act(() => playChunk(current));
+    if (state !== 'finished') playChunk(current);
   } else if (key === 'n' || key === 'arrowright') {
-    act(() => onNext());
+    onNextClick();
   } else if ((key === ' ' || key === 'enter') && !onButton) {
     // Space/Enter on a focused button already triggers that button.
     event.preventDefault();
-    act(() => onNext());
+    if (state === 'playing' || state === 'paused') togglePause();
+    else onNextClick();
   }
 });
+
+// ---------- Theme ----------
+// Follows the system setting until the user clicks the toggle; the choice
+// is remembered in localStorage (synchronous, so no flash of the wrong theme).
+const themeBtn = document.getElementById('theme');
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+function savedTheme() {
+  try {
+    return localStorage.getItem('theme');
+  } catch {
+    return null;
+  }
+}
+
+function isDark() {
+  const t = savedTheme();
+  return t ? t === 'dark' : systemDark.matches;
+}
+
+function applyTheme() {
+  const t = savedTheme();
+  if (t) document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  themeBtn.textContent = isDark() ? 'Light mode' : 'Dark mode';
+}
+
+themeBtn.addEventListener('click', () => {
+  try {
+    localStorage.setItem('theme', isDark() ? 'light' : 'dark');
+  } catch {}
+  applyTheme();
+  themeBtn.blur(); // keep Space/Enter for the reader shortcuts
+});
+
+systemDark.addEventListener('change', applyTheme);
+applyTheme();
