@@ -124,6 +124,27 @@
       #start {
         width: 100%;
       }
+      #skip {
+        margin: 0 0 16px;
+        padding: 0;
+        border: 0;
+      }
+      #skip legend {
+        margin-bottom: 6px;
+        padding: 0;
+        font-size: 14px;
+      }
+      label.check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      label.check input {
+        margin: 0;
+        accent-color: var(--accent);
+      }
       #status {
         min-height: 18px;
         margin: 10px 0 0;
@@ -243,6 +264,17 @@
         Speed: <strong><span id="wpmValue">40</span> words per minute</strong>
       </label>
       <input id="wpm" type="range" min="20" max="400" step="1" value="40" />
+      <fieldset id="skip">
+        <legend>Skip while reading</legend>
+        <label class="check">
+          <input id="skipCitations" type="checkbox" />
+          Citations in brackets, like [1] or [2, 3]
+        </label>
+        <label class="check">
+          <input id="skipParens" type="checkbox" />
+          Text in parentheses (like this)
+        </label>
+      </fieldset>
       <button id="start" type="button">Start reading this page</button>
       <p id="status" role="alert"></p>
     </section>

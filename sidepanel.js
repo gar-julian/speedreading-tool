@@ -12,8 +12,11 @@ const pauseBtn = document.getElementById('pause');
 const repeatBtn = document.getElementById('repeat');
 const nextBtn = document.getElementById('next');
 const stopBtn = document.getElementById('stop');
+const skipCitationsBox = document.getElementById('skipCitations');
+const skipParensBox = document.getElementById('skipParens');
 
 let chunks = [];
+let chunkSource = []; // chunkSource[i] = which paragraph on the page chunks[i] came from
 let tabId = null; // the tab being read, for highlighting on the page
 let current = 0;
 let msPerWord = 1500;
@@ -26,6 +29,34 @@ valueLabel.textContent = slider.value;
 slider.addEventListener('input', () => {
   valueLabel.textContent = slider.value;
 });
+
+skipCitationsBox.checked = localStorage.getItem('skipCitations') === 'true';
+skipParensBox.checked = localStorage.getItem('skipParens') === 'true';
+skipCitationsBox.addEventListener('change', () => {
+  localStorage.setItem('skipCitations', skipCitationsBox.checked);
+});
+skipParensBox.addEventListener('change', () => {
+  localStorage.setItem('skipParens', skipParensBox.checked);
+});
+
+// Removes the text the user chose to skip, and tidies the spaces it leaves.
+function cleanChunk(text) {
+  if (skipCitationsBox.checked) {
+    text = text.replace(/\s*\[[^[\]]*\]/g, '');
+  }
+  if (skipParensBox.checked) {
+    // Repeat so nested parentheses, like (a (b) c), are removed from the inside out.
+    let before;
+    do {
+      before = text;
+      text = text.replace(/\s*\([^()]*\)/g, '');
+    } while (text !== before);
+  }
+  return text
+    .replace(/\s+([,.;:!?])/g, '$1') // "word (aside)." -> "word."
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 startBtn.addEventListener('click', async () => {
   statusEl.textContent = '';
@@ -41,7 +72,15 @@ startBtn.addEventListener('click', async () => {
     return;
   }
   try {
-    chunks = await getPageChunks(tab.id);
+    const pageChunks = await getPageChunks(tab.id);
+    chunks = [];
+    chunkSource = [];
+    pageChunks.forEach((text, i) => {
+      const cleaned = cleanChunk(text);
+      if (!cleaned) return; // the whole paragraph was skipped text
+      chunks.push(cleaned);
+      chunkSource.push(i);
+    });
     tabId = tab.id;
   } catch (error) {
     statusEl.textContent = "Can't read this page. Refresh the page and try again.";
@@ -149,7 +188,7 @@ function playChunk(index) {
   words = chunks[index].split(' ');
   wordPos = 0;
   progressEl.textContent = `Chunk ${index + 1} of ${chunks.length}`;
-  highlight(index);
+  highlight(chunkSource[index]);
   show('');
   setState('playing');
   timer = setTimeout(nextWord, 600); // short pause before the first word
