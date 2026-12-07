@@ -14,6 +14,8 @@ const nextBtn = document.getElementById('next');
 const stopBtn = document.getElementById('stop');
 const skipCitationsBox = document.getElementById('skipCitations');
 const skipParensBox = document.getElementById('skipParens');
+const previewEl = document.getElementById('preview');
+const previewTextEl = document.getElementById('previewText');
 
 let chunks = [];
 let chunkSource = []; // chunkSource[i] = which paragraph on the page chunks[i] came from
@@ -34,9 +36,11 @@ skipCitationsBox.checked = localStorage.getItem('skipCitations') === 'true';
 skipParensBox.checked = localStorage.getItem('skipParens') === 'true';
 skipCitationsBox.addEventListener('change', () => {
   localStorage.setItem('skipCitations', skipCitationsBox.checked);
+  updatePreview();
 });
 skipParensBox.addEventListener('change', () => {
   localStorage.setItem('skipParens', skipParensBox.checked);
+  updatePreview();
 });
 
 // Removes the text the user chose to skip, and tidies the spaces it leaves.
@@ -58,45 +62,79 @@ function cleanChunk(text) {
     .trim();
 }
 
+// Reads the active tab and returns its cleaned chunks, or an error message.
+async function loadActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab || !/^https?:/.test(tab.url || '')) {
+    return {
+      error:
+        "Can't read this page. Extensions only work on regular web pages (not chrome:// pages or the Web Store)."
+    };
+  }
+  let pageChunks;
+  try {
+    pageChunks = await getPageChunks(tab.id);
+  } catch (error) {
+    console.warn('Could not read the page:', String(error));
+    return { error: "Can't read this page. Refresh the page and try again." };
+  }
+  const result = { tabId: tab.id, chunks: [], chunkSource: [] };
+  pageChunks.forEach((text, i) => {
+    const cleaned = cleanChunk(text);
+    if (!cleaned) return; // the whole paragraph was skipped text
+    result.chunks.push(cleaned);
+    result.chunkSource.push(i);
+  });
+  if (result.chunks.length === 0) {
+    return { error: "Couldn't find any text to read on this page." };
+  }
+  return result;
+}
+
 startBtn.addEventListener('click', async () => {
   statusEl.textContent = '';
   const wpm = Number(slider.value);
   localStorage.setItem('wpm', wpm);
   msPerWord = 60000 / wpm;
 
-  // Ask the page in the active tab for its chunks (see content-script.js).
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab || !/^https?:/.test(tab.url || '')) {
-    statusEl.textContent =
-      "Can't read this page. Extensions only work on regular web pages (not chrome:// pages or the Web Store).";
+  const loaded = await loadActiveTab();
+  if (loaded.error) {
+    statusEl.textContent = loaded.error;
     return;
   }
-  try {
-    const pageChunks = await getPageChunks(tab.id);
-    chunks = [];
-    chunkSource = [];
-    pageChunks.forEach((text, i) => {
-      const cleaned = cleanChunk(text);
-      if (!cleaned) return; // the whole paragraph was skipped text
-      chunks.push(cleaned);
-      chunkSource.push(i);
-    });
-    tabId = tab.id;
-  } catch (error) {
-    statusEl.textContent = "Can't read this page. Refresh the page and try again.";
-    console.warn('Could not read the page:', String(error));
-    return;
-  }
-
-  if (chunks.length === 0) {
-    statusEl.textContent = "Couldn't find any text to read on this page.";
-    return;
-  }
+  ({ chunks, chunkSource, tabId } = loaded);
 
   settingsEl.hidden = true;
   playerEl.hidden = false;
   playChunk(0);
 });
+
+// ---------- "Starts at" preview ----------
+// Shows the first few words of the first chunk on the start screen, so you can
+// see where reading will begin. Refreshed when the tab or page changes.
+const PREVIEW_WORDS = 8;
+let previewRequest = 0;
+
+async function updatePreview() {
+  if (settingsEl.hidden) return;
+  const request = ++previewRequest;
+  const loaded = await loadActiveTab();
+  if (request !== previewRequest) return; // a newer update already started
+  if (loaded.error) {
+    previewEl.hidden = true;
+    return;
+  }
+  const words = loaded.chunks[0].split(' ');
+  previewTextEl.textContent =
+    words.slice(0, PREVIEW_WORDS).join(' ') + (words.length > PREVIEW_WORDS ? '…' : '');
+  previewEl.hidden = false;
+}
+
+chrome.tabs.onActivated.addListener(updatePreview);
+chrome.tabs.onUpdated.addListener((id, info, tab) => {
+  if (tab.active && info.status === 'complete') updatePreview();
+});
+chrome.windows.onFocusChanged.addListener(updatePreview);
 
 // Runs fn inside the tab, in the same world as content-script.js, and returns
 // what it returns. Unlike chrome.tabs.sendMessage, this doesn't need a message
@@ -264,6 +302,7 @@ function stop() {
   playerEl.hidden = true;
   settingsEl.hidden = false;
   show('');
+  updatePreview();
 }
 
 function onNextClick() {
@@ -339,3 +378,5 @@ themeSelect.addEventListener('change', () => {
 
 systemDark.addEventListener('change', applyTheme);
 applyTheme();
+
+updatePreview();
