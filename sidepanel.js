@@ -16,6 +16,7 @@ const skipCitationsBox = document.getElementById('skipCitations');
 const skipParensBox = document.getElementById('skipParens');
 const previewEl = document.getElementById('preview');
 const previewTextEl = document.getElementById('previewText');
+const previewLabelEl = document.querySelector('#preview .preview-label');
 
 let chunks = [];
 let chunkSource = []; // chunkSource[i] = which paragraph on the page chunks[i] came from
@@ -62,7 +63,15 @@ function cleanChunk(text) {
     .trim();
 }
 
+// Counts the words in text after cleaning, the same way chunks are split.
+function countWords(text) {
+  const cleaned = cleanChunk(text);
+  return cleaned ? cleaned.split(' ').length : 0;
+}
+
 // Reads the active tab and returns its cleaned chunks, or an error message.
+// startChunk/startWord say where reading begins: at the text highlighted on
+// the page if there is any, otherwise at the first word.
 async function loadActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab || !/^https?:/.test(tab.url || '')) {
@@ -71,14 +80,21 @@ async function loadActiveTab() {
         "Can't read this page. Extensions only work on regular web pages (not chrome:// pages or the Web Store)."
     };
   }
-  let pageChunks;
+  let pageChunks, selStart;
   try {
-    pageChunks = await getPageChunks(tab.id);
+    ({ chunks: pageChunks, start: selStart } = await getPageChunks(tab.id));
   } catch (error) {
     console.warn('Could not read the page:', String(error));
     return { error: "Can't read this page. Refresh the page and try again." };
   }
-  const result = { tabId: tab.id, chunks: [], chunkSource: [] };
+  const result = {
+    tabId: tab.id,
+    chunks: [],
+    chunkSource: [],
+    startChunk: 0,
+    startWord: 0,
+    fromSelection: false
+  };
   pageChunks.forEach((text, i) => {
     const cleaned = cleanChunk(text);
     if (!cleaned) return; // the whole paragraph was skipped text
@@ -87,6 +103,25 @@ async function loadActiveTab() {
   });
   if (result.chunks.length === 0) {
     return { error: "Couldn't find any text to read on this page." };
+  }
+
+  if (selStart) {
+    // The first chunk that was kept at or after the highlighted paragraph.
+    const i = result.chunkSource.findIndex((src) => src >= selStart.chunk);
+    if (i !== -1) {
+      let word = 0;
+      if (result.chunkSource[i] === selStart.chunk) {
+        word = countWords(selStart.prefix);
+      }
+      if (word < result.chunks[i].split(' ').length) {
+        result.startChunk = i;
+        result.startWord = word;
+      } else {
+        // The rest of the paragraph was skipped text; start at the next chunk.
+        result.startChunk = Math.min(i + 1, result.chunks.length - 1);
+      }
+      result.fromSelection = true;
+    }
   }
   return result;
 }
@@ -106,12 +141,13 @@ startBtn.addEventListener('click', async () => {
 
   settingsEl.hidden = true;
   playerEl.hidden = false;
-  playChunk(0);
+  playChunk(loaded.startChunk, loaded.startWord);
 });
 
 // ---------- "Starts at" preview ----------
-// Shows the first few words of the first chunk on the start screen, so you can
-// see where reading will begin. Refreshed when the tab or page changes.
+// Shows the first few words that will be read on the start screen: from the
+// text highlighted on the page, or else the first chunk. Refreshed when the
+// tab, page or highlight changes.
 const PREVIEW_WORDS = 8;
 let previewRequest = 0;
 
@@ -124,9 +160,13 @@ async function updatePreview() {
     previewEl.hidden = true;
     return;
   }
-  const words = loaded.chunks[0].split(' ');
+  const words = loaded.chunks[loaded.startChunk].split(' ').slice(loaded.startWord);
   previewTextEl.textContent =
     words.slice(0, PREVIEW_WORDS).join(' ') + (words.length > PREVIEW_WORDS ? '…' : '');
+  previewLabelEl.textContent = loaded.fromSelection ? 'Starts at your highlight' : 'Starts at';
+  startBtn.textContent = loaded.fromSelection
+    ? 'Start reading from highlight'
+    : 'Start reading this page';
   previewEl.hidden = false;
 }
 
@@ -135,6 +175,10 @@ chrome.tabs.onUpdated.addListener((id, info, tab) => {
   if (tab.active && info.status === 'complete') updatePreview();
 });
 chrome.windows.onFocusChanged.addListener(updatePreview);
+// Sent by content-script.js when text is highlighted on a page.
+chrome.runtime.onMessage.addListener((message) => {
+  if (message.type === 'selection_changed') updatePreview();
+});
 
 // Runs fn inside the tab, in the same world as content-script.js, and returns
 // what it returns. Unlike chrome.tabs.sendMessage, this doesn't need a message
@@ -146,14 +190,21 @@ async function runInTab(id, fn, args = []) {
 
 // Tabs that were open before the extension was installed or reloaded don't
 // have content-script.js yet, so add it first when it's missing.
+// Returns { chunks, start }, where start is where the page's highlighted text
+// begins (see findSelectionStart in content-script.js) or null.
 async function getPageChunks(id) {
-  const read = () => (window.__speedread ? window.__speedread.getChunks() : null);
-  let chunks = await runInTab(id, read);
-  if (chunks === null) {
+  // An older copy of the script (from before the extension was updated)
+  // returns a plain array; treat it as missing so the new one is added.
+  const read = () => {
+    const page = window.__speedread?.getChunks();
+    return page && !Array.isArray(page) ? page : null;
+  };
+  let page = await runInTab(id, read);
+  if (page === null) {
     await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content-script.js'] });
-    chunks = await runInTab(id, read);
+    page = await runInTab(id, read);
   }
-  return chunks ?? [];
+  return page ?? { chunks: [], start: null };
 }
 
 // ---------- Reading flow ----------
@@ -220,11 +271,12 @@ let state = 'playing';
 let words = [];
 let wordPos = 0;
 
-function playChunk(index) {
+// startWord lets the first chunk begin partway through, at the highlighted text.
+function playChunk(index, startWord = 0) {
   clearTimeout(timer);
   current = index;
   words = chunks[index].split(' ');
-  wordPos = 0;
+  wordPos = startWord;
   progressEl.textContent = `Chunk ${index + 1} of ${chunks.length}`;
   highlight(chunkSource[index]);
   show('');

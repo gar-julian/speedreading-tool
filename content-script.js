@@ -15,10 +15,13 @@
 
   // The element each chunk came from, so the panel can highlight it.
   let chunkEls = [];
+  // The heading attached to the start of each chunk ('' if none).
+  let chunkHeadings = [];
 
   function extractChunks(root) {
     const chunks = [];
     const els = [];
+    const headings = [];
     let pendingHeading = '';
 
     for (const el of root.querySelectorAll(BLOCKS)) {
@@ -38,13 +41,15 @@
 
       chunks.push(pendingHeading ? `${pendingHeading} ${text}` : text);
       els.push(el);
+      headings.push(pendingHeading);
       pendingHeading = '';
     }
     chunkEls = els;
+    chunkHeadings = headings;
     return chunks;
   }
 
-  function getChunks() {
+  function findChunks() {
     // Prefer the article body; fall back to the whole page.
     const roots = [
       document.querySelector('article'),
@@ -58,6 +63,58 @@
     }
     return [];
   }
+
+  // Where the text the user highlighted begins: the chunk it is in, and that
+  // chunk's text before it (the panel counts its words to know where to start).
+  // null when nothing is highlighted, or the highlight is after the last chunk.
+  function findSelectionStart() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+    const range = sel.getRangeAt(0);
+
+    for (let i = 0; i < chunkEls.length; i++) {
+      const el = chunkEls[i];
+      const heading = chunkHeadings[i] ? chunkHeadings[i] + ' ' : '';
+
+      if (el.contains(range.startContainer)) {
+        const before = document.createRange();
+        before.setStart(el, 0);
+        before.setEnd(range.startContainer, range.startOffset);
+        const text = before.toString().replace(/\s+/g, ' ').trimStart();
+        // If the highlight starts in the middle of a word, start at that word.
+        return { chunk: i, prefix: heading + text.replace(/\S+$/, '') };
+      }
+
+      // The highlight starts before this paragraph (in its heading, or in text
+      // that isn't read), so start at the beginning of this one.
+      const elRange = document.createRange();
+      elRange.selectNode(el);
+      if (range.compareBoundaryPoints(Range.START_TO_START, elRange) < 0) {
+        return { chunk: i, prefix: '' };
+      }
+    }
+    return null;
+  }
+
+  function getChunks() {
+    const chunks = findChunks();
+    return { chunks, start: findSelectionStart() };
+  }
+
+  // Tells the side panel when the highlight changes, so its "Starts at"
+  // preview follows it.
+  let selectionTimer = null;
+  document.addEventListener('selectionchange', () => {
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(() => {
+      try {
+        // Fails harmlessly when the side panel isn't open.
+        chrome.runtime.sendMessage({ type: 'selection_changed' }).catch(() => {});
+      } catch {
+        // The extension was reloaded; this old copy of the script can't talk to it.
+      }
+    }, 250);
+  });
 
   // Marks the chunk being read with a pastel red background. index -1 clears it.
   function highlightChunk(index) {
